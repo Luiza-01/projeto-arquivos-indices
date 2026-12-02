@@ -13,6 +13,7 @@
 #define QTD_PROD_ARQ 206876		//quantidade de registros de produto no arquivo
 #define QTD_EVEN_ARQ 109950743	//quantidade de registros de produto no arquivo
 
+#define TAM_HASH 10000000
 // ************STRUCTS************
 
 typedef struct produto {
@@ -43,6 +44,12 @@ typedef struct indice_evento{
     long long chave;
     long long endereco; //endereco do primeiro registro do bloco
 }INDICE_EVENTO;
+
+typedef struct no_lista{
+	long chave;
+	long long endereco;	
+	struct no_lista *ant, *prox;
+}NODO_LISTA;
 
 //************PESQUISAS BINARIAS************
 
@@ -227,6 +234,180 @@ void cria_indice_evento(FILE *f){
     fclose(f_ind);
 }
 
+
+//************INDICE HASH************
+//mistura bits e retorna posicao (32 bits)
+//constantes foram escolhidas por quem a projetou, buscando boas propriedades de mistura de bits 
+unsigned int funcao_hash(unsigned int chave){
+	chave ^= chave >> 16; // desloca chave 16 posições para a direita e faz um xor 
+	chave *= 0x7feb352d;  //multiplica chave por constante
+	chave ^= chave >> 15; // desloca chave 15 posições para a direita e faz um xor 
+	chave *= 0x846ca68b;  //multiplica chave por constante
+	chave ^= chave >> 16; // desloca chave 16 posições para a direita e faz um xor 
+	return chave;
+}
+
+unsigned int pos_hash(long chave){
+	return funcao_hash((unsigned int)chave) % TAM_HASH;	
+}
+
+//retorna 1 se adicionou, 0 caso contrario
+int adiciona_na_lista(long chave, long long endereco, NODO_LISTA **tabela_hash){
+	unsigned int pos = pos_hash(chave); //limita posicoes possiveis para o retorno da funcao
+	
+	NODO_LISTA *novo = malloc(sizeof(NODO_LISTA));	
+	if(novo == NULL){
+		printf("Erro ao alocar memoria!\n");
+		return 0;	
+	}
+	
+	novo->chave = chave;
+	novo->endereco = endereco;
+	novo->ant = NULL;
+	novo->prox = tabela_hash[pos]; //insere no inicio
+	
+	if(tabela_hash[pos] != NULL)
+		(tabela_hash[pos])->ant = novo;
+	tabela_hash[pos] = novo;	  //vetor passa a apontar para o novo
+	return 1;
+}
+
+//como chaves podem ser repetidas, precisa do endereco
+//retorna 1 se adicionou, 0 caso contrario
+int remove_nodo_indice(long chave, long long endereco, NODO_LISTA **tabela_hash){
+	unsigned int pos = pos_hash(chave);
+	
+	NODO_LISTA *procurado = tabela_hash[pos];
+	while(procurado != NULL){
+		if(procurado->chave == chave && procurado->endereco == endereco){
+			if(procurado->ant != NULL) 
+				(procurado->ant)->prox = procurado->prox;
+			else //procurado é o primeiro nodo da lista
+				tabela_hash[pos] = procurado->prox;
+			if(procurado->prox != NULL)
+				(procurado->prox)->ant = procurado->ant;
+			free(procurado);
+			return 1;
+		}
+		procurado = procurado->prox;		
+	}
+	return 0;
+}
+
+//quando ha insercao no inicio, precisa mudar endereco
+int atualiza_endereco_indice(long chave, long long antigo, long long novo, NODO_LISTA **tabela_hash){
+    NODO_LISTA *posicao = tabela_hash[pos_hash(chave)];
+    while(posicao != NULL){
+        if(posicao->chave == chave && posicao->endereco == antigo){
+            posicao->endereco = novo;
+            return 1;
+        }
+        posicao = posicao->prox;
+    }
+    return 0;
+}
+
+void cria_indice_hash_evento(NODO_LISTA **tabela_hash, FILE *f){
+	EVENTO evento;
+	long long pos = 0;
+	_fseeki64(f, 0, SEEK_SET);
+	while(fread(&evento, sizeof(EVENTO), 1, f) == 1){
+		fgetc(f);
+		if(!evento.excluido)
+			adiciona_na_lista(evento.id_user, pos, tabela_hash);
+		pos += TAM_REG_EVENTO;  
+	}
+}
+
+//----------------BUSCAS INDICE HASH----------------
+
+//busca todos os eventos de um user
+void busca_eventos_usuario(FILE *f, NODO_LISTA **tabela_hash, long id_user){
+    NODO_LISTA *procurado = tabela_hash[pos_hash(id_user)];
+    int cont = 0;
+    while(procurado != NULL){
+        if(procurado->chave == id_user){ 
+            EVENTO evento;
+            _fseeki64(f, procurado->endereco, SEEK_SET);
+            if(fread(&evento, sizeof(EVENTO), 1, f) == 1 && !evento.excluido){
+                escreve_evento(evento);
+                cont++;
+            }
+        }
+        procurado = procurado->prox;
+    }
+    printf("\nTotal de eventos do usuario %ld: %d\n", id_user, cont);
+}
+
+//conta quantos eventos o user tem
+int conta_eventos_usuario(NODO_LISTA **tabela_hash, long id_user){
+    int cont = 0;
+    NODO_LISTA *procurado = tabela_hash[pos_hash(id_user)];
+    while(procurado != NULL){
+        if(procurado->chave == id_user) 
+			cont++;       
+        procurado = procurado->prox;
+    }
+    return cont;
+}
+
+//mostra primeiros n usuarios no indice
+void lista_usuarios_hash(NODO_LISTA **tabela_hash, long long n){
+	long long mostrados = 0, i;
+	for(i=0;i<TAM_HASH && mostrados < n;i++){
+		NODO_LISTA *atual;
+		for(atual = tabela_hash[i]; atual != NULL && mostrados < n; atual = atual->prox){
+			printf("Bucket %lld | ID usuario %ld | Endereco %lld\n", i, atual->chave, atual->endereco);
+			mostrados++;
+		}
+	}
+}	
+//procura user com mais eventos
+
+//----------------BUSCAS DIRETAMENTE NOS ARQUIVOS----------------
+
+//busca todos os eventos de um user
+void busca_eventos_usuario_arquivo(FILE *f, long id_user){
+    EVENTO evento;
+    int cont = 0;
+    _fseeki64(f, 0, SEEK_SET);
+    while(fread(&evento, sizeof(EVENTO), 1, f) == 1){
+        fgetc(f);
+        if(!evento.excluido && evento.id_user == id_user){
+            escreve_evento(evento);
+            cont++;
+        }
+    }
+    printf("\nTotal de eventos do usuario %ld: %d\n", id_user, cont);
+}
+
+//conta quantos eventos o user tem
+int conta_eventos_usuario_arquivo(FILE *f, long id_user){
+    EVENTO evento;
+    int cont = 0;
+    _fseeki64(f, 0, SEEK_SET);
+    while(fread(&evento, sizeof(EVENTO), 1, f) == 1){
+        fgetc(f);
+        if(!evento.excluido && evento.id_user == id_user) 
+			cont++;
+    }
+    return cont;
+}
+
+//mostra primeiros n usuarios no indice
+void lista_usuarios_arquivo(FILE *f, long long n){
+	EVENTO evento;
+	long long mostrados = 0, pos = 0;
+	_fseeki64(f, 0, SEEK_SET);
+	while(mostrados < n && fread(&evento, sizeof(EVENTO), 1, f) == 1){
+		fgetc(f);
+		if(!evento.excluido){
+			printf("ID usuario %ld | Endereco %lld\n", evento.id_user, pos);
+			mostrados++;
+		}
+		pos += TAM_REG_EVENTO;
+	}
+}
 //************BUSCA INDICES************
 
 void busca_produto(FILE *f, FILE *f_ind, long long procurado){
@@ -335,6 +516,7 @@ void busca_evento(FILE *f, FILE *f_ind, long long procurado){
     else
         printf("Entrada nao esta no arquivo ou e invalida");
 }
+
 
 //************INSERCAO************
 
@@ -487,20 +669,23 @@ int insercao_arquivo_produtos(FILE *f, FILE *f_ind, PRODUTO novo){
     }
 }
 
-int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo){
+int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo, NODO_LISTA **tabela_hash){
     _fseeki64(f, 0, SEEK_SET);
     EVENTO primeiro;
     if(fread(&primeiro, sizeof(EVENTO), 1, f) != 1)
         return 0;   //nao leu
-
+	
+	//mesmo id que primeiro registro
     if(novo.id_evento == primeiro.id_evento){
     	if(!primeiro.excluido)
         	return 0;   //já existe
         novo.prox = primeiro.prox;
         _fseeki64(f, 0, SEEK_SET);
         fwrite(&novo, sizeof(EVENTO), 1, f);
+        adiciona_na_lista(novo.id_user, 0, tabela_hash);
         return 1;
 	}
+	//id menor que id do primeiro registro
     if(novo.id_evento < primeiro.id_evento){  //insere no inicio
         //antigo primeiro vai para o fim
         _fseeki64(f, 0, SEEK_END);
@@ -512,8 +697,11 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo){
         novo.prox = posicao;
         _fseeki64(f, 0, SEEK_SET);
         fwrite(&novo, sizeof(EVENTO), 1, f);
-        fputc('\n', f);
-
+        fputc('\n', f);	
+		if(!primeiro.excluido)
+    		atualiza_endereco_indice(primeiro.id_user, 0, posicao, tabela_hash);
+		adiciona_na_lista(novo.id_user, 0, tabela_hash);
+		
         //ajusta primeira entrada do indice
         INDICE_EVENTO ind;
         _fseeki64(f_ind, 0, SEEK_SET);
@@ -552,9 +740,10 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo){
              	if(!lido.excluido)
                     return 0;   //produto ja existe
                 novo.prox = lido.prox;                  //reativa no mesmo lugar
-                _fseeki64(f, pos, SEEK_SET);
-                fwrite(&novo, sizeof(EVENTO), 1, f);
-                return 1;
+ 				_fseeki64(f, pos, SEEK_SET);
+            	fwrite(&novo, sizeof(EVENTO), 1, f);
+           		adiciona_na_lista(novo.id_user, pos, tabela_hash);
+            	return 1;
             }
             if(lido.id_evento > novo.id_evento)
                 break;      //anterior terá ele como proximo
@@ -575,8 +764,10 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo){
                 if(!lido.excluido)
                     return 0;   //ja existe
                 novo.prox = lido.prox;                  //reativa no mesmo lugar
-                _fseeki64(f, anterior.prox, SEEK_SET);
+                long long end_reativado = anterior.prox;
+				_fseeki64(f, end_reativado, SEEK_SET);
                 fwrite(&novo, sizeof(EVENTO), 1, f);
+				adiciona_na_lista(novo.id_user, end_reativado, tabela_hash);              
                 return 1;
             }
             if(lido.id_evento > novo.id_evento)
@@ -591,7 +782,7 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo){
         long long pos_novo = _ftelli64(f);
         fwrite(&novo, sizeof(EVENTO), 1, f);
         fputc('\n', f);
-
+		adiciona_na_lista(novo.id_user, pos_novo, tabela_hash);
         //anterior passa a apontar para ele
         anterior.prox = pos_novo;
         _fseeki64(f, pos_ant, SEEK_SET);
@@ -667,7 +858,7 @@ int remocao_arquivo_produtos(FILE *f, FILE *f_ind, long long procurado){
     return 1;
 }
 
-int remocao_arquivo_eventos(FILE *f, FILE *f_ind, long long procurado){
+int remocao_arquivo_eventos(FILE *f, FILE *f_ind, long long procurado, NODO_LISTA **tabela_hash){
 	//achar bloco com pesquisa binaria no indice
 	_fseeki64(f_ind, 0, SEEK_END);
     long long fim = _ftelli64(f_ind) / TAM_REG_IND_EVENTO;
@@ -729,6 +920,7 @@ int remocao_arquivo_eventos(FILE *f, FILE *f_ind, long long procurado){
     _fseeki64(f, pos_achou, SEEK_SET);
     fwrite(&evento, sizeof(EVENTO), 1, f);
     fflush(f);
+    remove_nodo_indice(evento.id_user, pos_achou, tabela_hash);
     return 1;
 }
 
@@ -929,7 +1121,6 @@ void consulta_produtos_categoria(FILE *f){
 }
 
 //************ RECONSTRUCAO DE INDICE ************
-
 //nao usada pq o indice nao muda! (Somente sobre parte fixa)
 void reconstruir_indice(FILE *f, FILE **f_ind, char *f_nome, int tipo){
     fflush(f);
@@ -1036,7 +1227,7 @@ void menu_produtos(FILE *f, FILE *f_ind){
     }while(escolha !=0); 
 }
 
-void menu_eventos(FILE *f, FILE *f_ind){
+void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
     int escolha;
     do {
         printf("\nArquivo de Eventos\n");
@@ -1045,6 +1236,15 @@ void menu_eventos(FILE *f, FILE *f_ind){
         printf("3) Mostrar eventos\n");
         printf("4) Excluir evento\n");
         printf("5) Adicionar evento\n");
+//pesquisas indice hash
+		printf("-Pesquisas hash\n");
+        printf("6) Buscar eventos de um usuario\n");
+        printf("7) Contar eventos de um usuario\n");
+        printf("8) Listar usuarios\n");
+        printf("-Pesquisas arquivo\n");
+        printf("9) Buscar eventos de um usuario\n");
+        printf("10) Contar eventos de um usuario\n");
+        printf("11) Listar usuarios\n");
         printf("0) Voltar\n");
         scanf("%d", &escolha);
         
@@ -1078,8 +1278,8 @@ void menu_eventos(FILE *f, FILE *f_ind){
                 printf("\nExcluir evento\n");
                 printf("Id do registro a excluir: ");
                 scanf("%lld", &procurado);
-                remocao_arquivo_eventos(f, f_ind, procurado);
-                break;
+                remocao_arquivo_eventos(f, f_ind, procurado, tabela_hash);
+				break;
             }
             case 5: {
             	long long id_evento;
@@ -1103,9 +1303,51 @@ void menu_eventos(FILE *f, FILE *f_ind){
     			horario[strcspn(horario, "\r\n")] = '\0';
             	
 				EVENTO novo = cria_evento(id_evento, id_sessao, id_user, tipo_sessao, horario);
-                insercao_arquivo_eventos(f, f_ind, novo);
+                insercao_arquivo_eventos(f, f_ind, novo, tabela_hash);
                 break;
             }
+            case 6: {
+			    long id_user;
+			    printf("ID do usuario: ");
+			    scanf("%ld", &id_user);
+			    busca_eventos_usuario(f, tabela_hash, id_user);
+			    break;
+			}
+			case 7: {
+			    long id_user;
+			    printf("ID do usuario: ");
+			    scanf("%ld", &id_user);
+			    printf("Eventos: %d\n", conta_eventos_usuario(tabela_hash, id_user));
+			    break;
+			}
+			case 8: {
+			    long long n;
+			    printf("Quantos listar? ");
+			    scanf("%lld", &n);
+			    lista_usuarios_hash(tabela_hash, n);
+			    break;
+			}
+			case 9: {
+			    long id_user;
+			    printf("ID do usuario: ");
+			    scanf("%ld", &id_user);
+			    busca_eventos_usuario_arquivo(f, id_user);
+			    break;
+			}
+			case 10: {
+			    long id_user;
+			    printf("ID do usuario: ");
+			    scanf("%ld", &id_user);
+			    printf("Eventos: %d\n", conta_eventos_usuario_arquivo(f, id_user));
+			    break;
+			}
+			case 11: {
+			    long long n;
+			    printf("Quantos listar: ");
+			    scanf("%lld", &n);
+			    lista_usuarios_arquivo(f, n);
+			    break;
+			}
             case 0:     
                 printf("\nVoltando ao menu principal...\n");
                 break; 
@@ -1115,7 +1357,6 @@ void menu_eventos(FILE *f, FILE *f_ind){
         }
     }while(escolha !=0); 
 }
-
 
 int main(){
     FILE *f_prod = fopen("produtos.bin", "r+b");
@@ -1144,8 +1385,17 @@ int main(){
         return 1;
     }
 
-	int escolha;
-    
+//cria vetor de posições do hash
+	NODO_LISTA **tabela_hash = calloc(TAM_HASH, sizeof(NODO_LISTA *));
+	if(tabela_hash == NULL){
+		printf("Sem memoria!\n"); 
+		return 1;
+	}
+	printf("Construindo indice hash...\n");
+	cria_indice_hash_evento(tabela_hash, f_evento);
+	printf("Indice hash construido.\n");
+	
+	int escolha;    
     do {
         printf("E-commerce \n");
         printf("1) Arquivo de Produtos \n");
@@ -1160,10 +1410,10 @@ int main(){
                 break;
             case 2:
                 printf("\nArquivo de Eventos\n");
-                menu_eventos(f_evento, f_ind_evento);
+                menu_eventos(f_evento, f_ind_evento, tabela_hash);
                 break;
             case 0:
-                printf("\nencerrando programa...\n");
+                printf("\nEncerrando programa...\n");
                 break;     
             default:
                 printf("\n! Entrada Invalida ! \n");
