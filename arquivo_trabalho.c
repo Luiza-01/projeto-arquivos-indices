@@ -762,7 +762,7 @@ void lista_usuarios_arquivo(FILE *f, long long n){
 }
 //************BUSCA INDICES************
 
-void busca_produto(FILE *f, FILE *f_ind, long long procurado, bool com_arvore, Arvore *arvore){
+void busca_produto(FILE *f, FILE *f_ind, long long procurado, Arvore *arvore){
     _fseeki64(f_ind, 0, SEEK_END);
     long long fim = ftell(f_ind) / TAM_REG_IND_PROD;    //ftell(f) - tamanho em bytes, tamanho de um registro de produto
     fim --;                                     //qtd de produtos - 1 = ultima posicao
@@ -1294,7 +1294,7 @@ int remocao_arquivo_eventos(FILE *f, FILE *f_ind, long long procurado, NODO_LIST
 
 void pesquisa_sequencial_arquivo_produtos(FILE *f, long long qtd_desejada){
 	if(f == NULL || qtd_desejada <= 0){
-		printf("Busca invÃ¡lida!\n");
+		printf("Busca invalida!\n");
 		return;	
 	}
 	
@@ -1329,7 +1329,7 @@ void pesquisa_sequencial_arquivo_produtos(FILE *f, long long qtd_desejada){
 }
 void pesquisa_sequencial_arquivo_eventos(FILE *f, long long qtd_desejada){
 	if(f == NULL || qtd_desejada <= 0){
-		printf("Busca invÃ¡lida!\n");
+		printf("Busca invalida!\n");
 		return;	
 	}
 	
@@ -1605,8 +1605,6 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
         printf("7) Mostrar produto mais caro\n");
         printf("8) Mostrar produtos de uma categoria\n");
 
-        
-        
         printf("0) Voltar\n");
         scanf("%d", &escolha);
         
@@ -1618,7 +1616,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
                 scanf("%ld", &procurado);
                 
                 t = clock();
-				busca_produto(f, f_ind, procurado, true, NULL);
+				busca_produto(f, f_ind, procurado, NULL);
 				t = clock() - t;
 				double tempo = ((double)t)/CLOCKS_PER_SEC;
 				printf("Pesquisa realizada em %f segundos!\n\n", tempo);
@@ -1633,7 +1631,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
                 scanf("%ld", &procurado);
                 
 				t = clock();
-				busca_produto(f, f_ind, procurado, true, arvore);
+				busca_produto(f, f_ind, procurado, arvore);
 				t = clock() - t;
 				double tempo = ((double)t)/CLOCKS_PER_SEC;
 				printf("Pesquisa realizada em %f segundos!\n\n", tempo);
@@ -1686,7 +1684,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
 				PRODUTO novo = cria_produto(id_produto, categoria, marca, preco);
                 insercao_arquivo_produtos(f, f_ind, novo);
                 Arvore* arvore = criaArvore(GRAU_ARV); //atualiza a árvore, único caso com o código rodando
-				geraArvore(f_ind_prod, arvore);
+				geraArvore(f_ind, arvore);
                 
                 break;
             }
@@ -1713,7 +1711,6 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
 void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
     int escolha;
     do {
-        printf("\nArquivo de Eventos\n");
         printf("1) Pesquisa por indice\n");
         printf("2) Pesquisa binaria direto no arquivo\n");
         printf("3) Mostrar eventos\n");
@@ -1733,6 +1730,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
         
         switch(escolha){
             case 1: {
+                system("cls");
             	long long procurado;
                 printf("\nPesquisa por Indice\n");
                 printf("ID procurado:");
@@ -1741,6 +1739,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
                 break;
             }
             case 2: {
+            	system("cls");
             	long long procurado;
                 printf("\nPesquisa Binaria direto no arquivo\n");
                 printf("ID procurado:");
@@ -1749,6 +1748,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
                 break;
             }
             case 3: {
+            	system("cls");
                 long long qtd;
                 printf("\nMostrar eventos\n");
                 printf("Mostrar quantos?");
@@ -1757,6 +1757,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
                 break;
             }
             case 4:{
+            	system("cls");
             	long long procurado;
                 printf("\nExcluir evento\n");
                 printf("Id do registro a excluir: ");
@@ -1765,6 +1766,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 				break;
             }
             case 5: {
+            	system("cls");
             	long long id_evento;
             	long id_user;
             	char id_sessao[37], tipo_sessao[17], horario[24];
@@ -1790,6 +1792,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
                 break;
             }
             case 6: {
+            	system("cls");
 			    long id_user;
 			    printf("ID do usuario: ");
 			    scanf("%ld", &id_user);
@@ -1797,6 +1800,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 			    break;
 			}
 			case 7: {
+				system("cls");
 			    long id_user;
 			    printf("ID do usuario: ");
 			    scanf("%ld", &id_user);
@@ -1804,6 +1808,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 			    break;
 			}
 			case 8: {
+				system("cls");
 			    long long n;
 			    printf("Quantos listar? ");
 			    scanf("%lld", &n);
@@ -1811,6 +1816,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 			    break;
 			}
 			case 9: {
+				system("cls");
 			    long id_user;
 			    printf("ID do usuario: ");
 			    scanf("%ld", &id_user);
@@ -1818,6 +1824,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 			    break;
 			}
 			case 10: {
+				system("cls");
 			    long id_user;
 			    printf("ID do usuario: ");
 			    scanf("%ld", &id_user);
@@ -1825,17 +1832,20 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 			    break;
 			}
 			case 11: {
+				system("cls");
 			    long long n;
 			    printf("Quantos listar: ");
 			    scanf("%lld", &n);
 			    lista_usuarios_arquivo(f, n);
 			    break;
 			}
-            case 0:     
+            case 0:
+				system("cls");     
                 printf("\nVoltando ao menu principal...\n");
                 break; 
             default:
-                printf("\n! Entrada Invalida !\n");
+                system("cls");
+				printf("\n! Entrada Invalida !\n");
                 break;
         }
     }while(escolha !=0); 
@@ -1891,11 +1901,11 @@ int main(){
 	
 
 //cria árvore B+
-
+	printf("Construindo indice arvore...\n");
 	Arvore* arvore = criaArvore(GRAU_ARV);
-
+	clock_t ini2 = clock();
 	geraArvore(f_ind_prod, arvore);
-
+	printf("Tempo de construcao: %.1f s\n", (double)(clock() - ini2) / CLOCKS_PER_SEC);
 	
 	int escolha;    
     do {
@@ -1909,14 +1919,17 @@ int main(){
         
         switch (escolha){
             case 1:
+            	system("cls");
                 printf("\nArquivo de Produtos\n");
                 menu_produtos(f_prod, f_ind_prod, arvore);
                 break;
             case 2:
+            	system("cls");
                 printf("\nArquivo de Eventos\n");
                 menu_eventos(f_evento, f_ind_evento, tabela_hash);
                 break;
             case 3: {
+            	system("cls");
 			    fflush(f_evento); //inserções e remoções feitas na execucao atual serão gravadas
 			    long long antes = tamanho_arquivo("eventos.bin");
 			    clock_t ini = clock();
@@ -1928,15 +1941,18 @@ int main(){
 			    break;
 			}
 			case 4: {
+				system("cls");
 			    clock_t ini = clock();
 			    if(descomprime_rle("arq_comprimido.bin", "eventos_descomp.bin") == 0)
 			        printf("Descomprimido em eventos_descomp.bin (%.1f s)\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
 			    break;
 			}
             case 0:
+            	system("cls");
                 printf("\nencerrando programa...\n");
                 break;     
             default:
+            	system("cls");
                 printf("\n! Entrada Invalida ! \n");
                 break;
         }
