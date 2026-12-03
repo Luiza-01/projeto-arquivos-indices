@@ -14,7 +14,7 @@
 #define QTD_PROD_ARQ 206876		//quantidade de registros de produto no arquivo
 #define QTD_EVEN_ARQ 109950743	//quantidade de registros de produto no arquivo
 
-#define TAM_HASH 10000000
+#define TAM_HASH 200000         //qtd arq original 10000000
 
 #define GRAU_ARV 4
 
@@ -1502,6 +1502,93 @@ void reconstruir_indice(FILE *f, FILE **f_ind, char *f_nome, int tipo){
         printf("Indice reconstruido (somente parte ordenada).\n");
 }
 
+//************ COMPRESSAO ************
+//apenas sequencias com 3 ou mais bytes são comprimidas
+int comprime_rle(FILE *f_entrada){
+    FILE *f_saida = fopen("arq_comprimido.bin", "wb");
+    if(!f_saida){
+        printf("Nao foi possivel abrir o arquivo!\n");
+        return 1;
+    }
+    _fseeki64(f_entrada, 0, SEEK_SET);
+
+    unsigned char lit[127];     // literais pendentes
+    int nlit = 0;               //quantidade de bytes em lit[127]
+    int atual = fgetc(f_entrada);
+    if(atual == EOF){ 
+        fclose(f_saida); 
+        return 1; 
+    }
+
+    while(atual != EOF){
+        // conta repeticoes do byte atual (maximo 127)
+        int rep = 1, prox;
+        while((prox = fgetc(f_entrada)) == atual && rep < 127)
+            rep++; //prox == atual -> repeticao
+
+        if(rep >= 3){
+            if(nlit > 0){                       // verifica se ha literais pendentes
+                fputc(nlit, f_saida);
+                fwrite(lit, 1, nlit, f_saida);  //grava bytes armazenados no vetor
+                nlit = 0; //limpa vet logicamente
+            }
+            //grava sequencia comprimida (cabeçalho e byte)
+            fputc(0x80 | rep, f_saida);
+            fputc(atual, f_saida);
+        }else{  //armazena literais
+            int i;
+            for(i = 0; i < rep; i++){           // 1 ou 2 bytes: vao como literais
+                lit[nlit++] = (unsigned char)atual;
+                if(nlit == 127){
+                    fputc(nlit, f_saida);
+                    fwrite(lit, 1, nlit, f_saida);
+                    nlit = 0;
+                }
+            }
+        }
+        atual = prox; //prox byte
+    }
+    if(nlit > 0){ //grava literais que não foram escritos
+        fputc(nlit, f_saida);
+        fwrite(lit, 1, nlit, f_saida);
+    }
+    fclose(f_saida);
+    return 0;
+}
+
+int descomprime_rle(const char *nome_comprimido, const char *nome_saida){
+    FILE *entrada = fopen(nome_comprimido, "rb");
+    if(entrada == NULL){
+        printf("Nao foi possivel abrir o arquivo comprimido!\n");
+        return 1;
+    }
+    FILE *saida = fopen(nome_saida, "wb");
+    if(saida == NULL){
+        printf("Nao foi possivel criar o arquivo de saida!\n");
+        fclose(entrada);
+        return 1;
+    }
+
+    int cab;
+    while((cab = fgetc(entrada)) != EOF){
+        int n = cab & 0x7F, i;
+        if(cab & 0x80){                         // sequencia
+            int valor = fgetc(entrada);
+            if(valor == EOF) break;
+            for(i = 0; i < n; i++) fputc(valor, saida);
+        }else{                                  // literais
+            for(i = 0; i < n; i++){
+                int b = fgetc(entrada);
+                if(b == EOF) break;
+                fputc(b, saida);
+            }
+        }
+    }
+    fclose(entrada);
+    fclose(saida);
+    return 0;
+}
+
 //************ MENUS ************
 
 void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
@@ -1779,15 +1866,17 @@ int main(){
     }
 
 
-//cria vetor de posiÃ§Ãµes do hash
+//cria vetor de posicoes do hash
 	NODO_LISTA **tabela_hash = calloc(TAM_HASH, sizeof(NODO_LISTA *));
 	if(tabela_hash == NULL){
 		printf("Sem memoria!\n"); 
 		return 1;
 	}
 	printf("Construindo indice hash...\n");
+	clock_t ini = clock();
 	cria_indice_hash_evento(tabela_hash, f_evento);
- 	printf("Indice hash construido.\n");
+	printf("Tempo de construcao: %.1f s\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
+	
 
 //cria árvore B+
 
@@ -1801,20 +1890,39 @@ int main(){
         printf("E-commerce \n");
         printf("1) Arquivo de Produtos \n");
         printf("2) Arquivo de Eventos \n"); 
+        printf("3) Comprimir eventos (RLE) \n");
+		printf("4) Descomprimir (RLE) \n");
         printf("0) Encerrar programa \n");
         scanf("%d", &escolha);
         
         switch (escolha){
             case 1:
                 printf("\nArquivo de Produtos\n");
-                menu_produtos(f_prod, f_ind_prod, arvore);
+                menu_produtos(f_prod, f_ind_prod);
                 break;
             case 2:
                 printf("\nArquivo de Eventos\n");
                 menu_eventos(f_evento, f_ind_evento, tabela_hash);
                 break;
+            case 3: {
+			    fflush(f_evento); //inserções e remoções feitas na execucao atual serão gravadas
+			    long long antes = tamanho_arquivo("eventos.bin");
+			    clock_t ini = clock();
+			    if(comprime_rle(f_evento) == 0){
+			        long long depois = tamanho_arquivo("arq_comprimido.bin");
+			        printf("Original: %lld bytes | Comprimido: %lld bytes | Melhora: %.2f%%\n", antes, depois, 100 - (100.0 * depois / antes));
+			        printf("Tempo: %.1f s\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
+			    }
+			    break;
+			}
+			case 4: {
+			    clock_t ini = clock();
+			    if(descomprime_rle("arq_comprimido.bin", "eventos_descomp.bin") == 0)
+			        printf("Descomprimido em eventos_descomp.bin (%.1f s)\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
+			    break;
+			}
             case 0:
-                printf("\nEncerrando programa...\n");
+                printf("\nencerrando programa...\n");
                 break;     
             default:
                 printf("\n! Entrada Invalida ! \n");
