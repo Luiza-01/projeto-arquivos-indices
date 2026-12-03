@@ -1838,6 +1838,15 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
     }while(escolha !=0); 
 }
 
+long long tamanho_arquivo(const char *nome){
+    FILE *g = fopen(nome, "rb");
+    if(g == NULL) return -1;
+    _fseeki64(g, 0, SEEK_END);
+    long long t = _ftelli64(g);
+    fclose(g);
+    return t;
+}
+
 int main(){
     FILE *f_prod = fopen("produtos.bin", "r+b");
     if(f_prod == NULL){
@@ -1898,7 +1907,7 @@ int main(){
         switch (escolha){
             case 1:
                 printf("\nArquivo de Produtos\n");
-                menu_produtos(f_prod, f_ind_prod);
+                menu_produtos(f_prod, f_ind_prod, arvore);
                 break;
             case 2:
                 printf("\nArquivo de Eventos\n");
