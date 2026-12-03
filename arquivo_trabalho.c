@@ -408,16 +408,17 @@ Arvore* criaArvore(int grau){
 long long pesquisa_arvore(NodoArvore* nodo, int alvo){
 	
 int i = 0;
-    while (i < nodo->qtd_chaves && alvo > nodo->chaves[i]) {
-        i++;
+    while(i < nodo->qtd_chaves && alvo >= nodo->chaves[i])
+        i++;                                    // chaves[i-1] <= alvo < chaves[i]
+    long long melhor = -1;
+    if(i > 0)
+        melhor = nodo->enderecos[i - 1];        // candidato neste no
+    if(!nodo->eh_folha){
+        long long sub = pesquisa_arvore(nodo->filhos[i], alvo);
+        if(sub != -1)
+            melhor = sub;                       // a subarvore tem chaves entre as duas, entao e melhor
     }
-    if (i < nodo->qtd_chaves && alvo < nodo->chaves[i] && nodo->eh_folha) {
-        return nodo->enderecos[i]- 430080; // ajsute de endereço
-    }
-    if (nodo->eh_folha) {
-        return nodo->enderecos[i]- 430080; // ajsute de endereço;
-    }
-    return pesquisa_arvore(nodo->filhos[i], alvo);
+    return melhor;
 }
 
 void splitfilho(NodoArvore* pai, int i, NodoArvore* filho){
@@ -433,7 +434,6 @@ void splitfilho(NodoArvore* pai, int i, NodoArvore* filho){
     if (!filho->eh_folha) {
         for (int j = 0; j < grau; j++) {
             novoFilho->filhos[j] = filho->filhos[j + grau];
-            novoFilho->enderecos[j] = filho->enderecos[j + grau];
         }
     }
 
@@ -1685,6 +1685,9 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
             	
 				PRODUTO novo = cria_produto(id_produto, categoria, marca, preco);
                 insercao_arquivo_produtos(f, f_ind, novo);
+                Arvore* arvore = criaArvore(GRAU_ARV); //atualiza a árvore, único caso com o código rodando
+				geraArvore(f_ind_prod, arvore);
+                
                 break;
             }
             case 7: {
