@@ -6,7 +6,7 @@
 #include<string.h>
 #include<time.h>
 
-#define TAM_BLOCO 4096 			//tamanho do bloco do índice
+#define TAM_BLOCO 4096 			//tamanho do bloco do Ã­ndice
 #define TAM_REG_PROD 105		//tamanho de um registro de produto
 #define TAM_REG_EVENTO 113		//tamanho de um registro de evento
 #define TAM_REG_IND_PROD 8		//tamanho de um registro do indice de produto
@@ -15,6 +15,9 @@
 #define QTD_EVEN_ARQ 109950743	//quantidade de registros de produto no arquivo
 
 #define TAM_HASH 10000000
+
+#define GRAU_ARV 4
+
 // ************STRUCTS************
 
 typedef struct produto {
@@ -52,6 +55,23 @@ typedef struct no_lista{
 	struct no_lista *ant, *prox;
 }NODO_LISTA;
 
+typedef struct NodoArvore {
+    
+    long* chaves;
+    long* enderecos;
+    int grau;
+    struct NodoArvore** filhos;
+    int qtd_chaves;
+    bool eh_folha;
+    struct NodoArvore* prox;
+    
+} NodoArvore;
+
+typedef struct Arvore {
+    NodoArvore* raiz;
+    int grau;
+} Arvore;
+
 //************PESQUISAS BINARIAS************
 
 //retorna numero do registro
@@ -60,7 +80,7 @@ long long pesquisa_binaria_arquivo(long long fim, int tam_registro, FILE *f, int
 	long long endereco_anterior = -1, prox_anterior = 0;
     bool excluido;
     while(inicio <= fim){
-		meio = inicio + (fim - inicio) / 2;  // para não ocorrer overflow, essa forma e mais segura 
+		meio = inicio + (fim - inicio) / 2;  // para nÃ£o ocorrer overflow, essa forma e mais segura 
 		long long endereco = meio * tam_registro;
 		
 		if(_fseeki64(f, endereco, SEEK_SET) != 0){ //fseek que aceita 64 bits (devido ao long long)
@@ -139,7 +159,7 @@ long long pesquisa_binaria_indice(long long fim, int tam_registro, FILE *f, int 
     long long endereco_bloco = -1;
     
     while(inicio <= fim){
-        meio = inicio + (fim - inicio) / 2;  // para não ocorrer overflow, essa forma e mais segura 
+        meio = inicio + (fim - inicio) / 2;  // para nÃ£o ocorrer overflow, essa forma e mais segura 
 		deslocamento_meio = meio * tam_registro;
 		_fseeki64(f, deslocamento_meio, SEEK_SET); //fseek que aceita 64 bits (devido ao long long)
         long long chave, endereco;
@@ -199,7 +219,7 @@ void cria_indice_prod(FILE *f){
     PRODUTO produto;
     long posicao_atual = 0;
     while(posicao_atual < QTD_PROD_ARQ && fread(&produto, sizeof(produto), 1, f) == 1){
-        fgetc(f);   //consome com o \n, que está no arquivo, mas não na estrutura PRODUTO
+        fgetc(f);   //consome com o \n, que estÃ¡ no arquivo, mas nÃ£o na estrutura PRODUTO
         if(posicao_atual % TAM_BLOCO == 0){
             INDICE_PROD ind;
             ind.chave = produto.id_produto;
@@ -222,7 +242,7 @@ void cria_indice_evento(FILE *f){
     EVENTO evento;
     long long posicao_atual = 0;
     while(posicao_atual < QTD_EVEN_ARQ && fread(&evento, sizeof(evento), 1, f) == 1){
-        fgetc(f);   //consome com o \n, que está no arquivo, mas não na estrutura PRODUTO
+        fgetc(f);   //consome com o \n, que estÃ¡ no arquivo, mas nÃ£o na estrutura PRODUTO
         if(posicao_atual % TAM_BLOCO == 0){
             INDICE_EVENTO ind;
             ind.chave = evento.id_evento;
@@ -240,11 +260,11 @@ void cria_indice_evento(FILE *f){
 //mistura bits e retorna posicao (32 bits)
 //constantes foram escolhidas por quem a projetou, buscando boas propriedades de mistura de bits 
 unsigned int funcao_hash(unsigned int chave){
-	chave ^= chave >> 16; // desloca chave 16 posições para a direita e faz um xor 
+	chave ^= chave >> 16; // desloca chave 16 posiÃ§Ãµes para a direita e faz um xor 
 	chave *= 0x7feb352d;  //multiplica chave por constante
-	chave ^= chave >> 15; // desloca chave 15 posições para a direita e faz um xor 
+	chave ^= chave >> 15; // desloca chave 15 posiÃ§Ãµes para a direita e faz um xor 
 	chave *= 0x846ca68b;  //multiplica chave por constante
-	chave ^= chave >> 16; // desloca chave 16 posições para a direita e faz um xor 
+	chave ^= chave >> 16; // desloca chave 16 posiÃ§Ãµes para a direita e faz um xor 
 	return chave;
 }
 
@@ -283,7 +303,7 @@ int remove_nodo_indice(long chave, long long endereco, NODO_LISTA **tabela_hash)
 		if(procurado->chave == chave && procurado->endereco == endereco){
 			if(procurado->ant != NULL) 
 				(procurado->ant)->prox = procurado->prox;
-			else //procurado é o primeiro nodo da lista
+			else //procurado Ã© o primeiro nodo da lista
 				tabela_hash[pos] = procurado->prox;
 			if(procurado->prox != NULL)
 				(procurado->prox)->ant = procurado->ant;
@@ -365,6 +385,337 @@ void lista_usuarios_hash(NODO_LISTA **tabela_hash, long long n){
 }	
 //procura user com mais eventos
 
+//***************INDICE ÁRVORE B+**********************
+NodoArvore* criaNodo(int grau, bool eh_folha){
+    NodoArvore* novoNodo = (NodoArvore*)malloc(sizeof(NodoArvore));
+    novoNodo->grau = grau;
+    novoNodo->eh_folha = eh_folha;
+    novoNodo->chaves = (long*)malloc((2 * grau - 1) * sizeof(long));
+    novoNodo->enderecos = (long*)malloc((2 * grau - 1) * sizeof(long));
+    novoNodo->filhos = (NodoArvore**)malloc((2 * grau) * sizeof(NodoArvore*));
+    novoNodo->qtd_chaves = 0;
+    novoNodo->prox = NULL;
+    return novoNodo;
+}
+
+Arvore* criaArvore(int grau){
+    Arvore* arvore = (Arvore*)malloc(sizeof(Arvore));
+    arvore->grau = grau;
+    arvore->raiz = criaNodo(grau, true);
+    return arvore;
+}
+
+long long pesquisa_arvore(NodoArvore* nodo, int alvo){
+	
+int i = 0;
+    while (i < nodo->qtd_chaves && alvo > nodo->chaves[i]) {
+        i++;
+    }
+    if (i < nodo->qtd_chaves && alvo < nodo->chaves[i] && nodo->eh_folha) {
+        return nodo->enderecos[i]- 430080; // ajsute de endereço
+    }
+    if (nodo->eh_folha) {
+        return nodo->enderecos[i]- 430080; // ajsute de endereço;
+    }
+    return pesquisa_arvore(nodo->filhos[i], alvo);
+}
+
+void splitfilho(NodoArvore* pai, int i, NodoArvore* filho){
+    int grau = filho->grau;
+    NodoArvore* novoFilho = criaNodo(grau, filho->eh_folha);
+    novoFilho->qtd_chaves = grau - 1;
+
+    for (int j = 0; j < grau - 1; j++) {
+        novoFilho->chaves[j] = filho->chaves[j + grau];
+        novoFilho->enderecos[j] = filho->enderecos[j + grau];
+    }
+
+    if (!filho->eh_folha) {
+        for (int j = 0; j < grau; j++) {
+            novoFilho->filhos[j] = filho->filhos[j + grau];
+            novoFilho->enderecos[j] = filho->enderecos[j + grau];
+        }
+    }
+
+    filho->qtd_chaves = grau - 1;
+
+    for (int j = pai->qtd_chaves; j >= i + 1; j--) {
+        pai->filhos[j + 1] = pai->filhos[j];
+    }
+    pai->filhos[i + 1] = novoFilho;
+
+    for (int j = pai->qtd_chaves - 1; j >= i; j--) {
+        pai->chaves[j + 1] = pai->chaves[j];
+        pai->enderecos[j+1]= pai-> enderecos[j];
+    }
+    pai->chaves[i] = filho->chaves[grau - 1];
+    pai->enderecos[i]= filho-> enderecos[grau-1];
+    pai->qtd_chaves += 1;
+}
+
+void insercaoVazio(NodoArvore* nodo, long chave, long endereco){
+    int i = nodo->qtd_chaves - 1;
+
+    if (nodo->eh_folha) {
+        while (i >= 0 && nodo->chaves[i] > chave) {
+            nodo->chaves[i + 1] = nodo->chaves[i];
+            nodo->enderecos[i + 1] = nodo->enderecos[i];
+            i--;
+        }
+        nodo->enderecos[i + 1] = endereco;
+        nodo->chaves[i + 1] = chave;
+        nodo->qtd_chaves += 1;
+    }
+    else {
+        while (i >= 0 && nodo->chaves[i] > chave) {
+            i--;
+        }
+        i++;
+        if (nodo->filhos[i]->qtd_chaves == 2 * nodo->grau - 1) {
+            splitfilho(nodo, i, nodo->filhos[i]);
+            if (nodo->chaves[i] < chave) {
+                i++;
+            }
+        }
+        insercaoVazio(nodo->filhos[i], chave, endereco);
+    }
+}
+
+void insercao(Arvore* arvore, long chave, long endereco){
+    NodoArvore* raiz = arvore->raiz;
+    if (raiz->qtd_chaves == 2 * arvore->grau - 1) {
+        NodoArvore* novaRaiz = criaNodo(arvore->grau, false);
+        novaRaiz->filhos[0] = raiz;
+        splitfilho(novaRaiz, 0, raiz);
+        insercaoVazio(novaRaiz, chave, endereco);
+        arvore->raiz = novaRaiz;
+    }
+    else {
+        insercaoVazio(raiz, chave, endereco);
+    }
+}
+
+//Funções auxiliares para remoção de chave
+
+void apagaChaveHelper(NodoArvore* NodoArvore, int chave);
+int encontraChave(NodoArvore* NodoArvore, int chave);
+void tiraDaFolha(NodoArvore* NodoArvore, int index);
+int getAnterior(NodoArvore* NodoArvore, int index);
+void preenche(NodoArvore* NodoArvore, int index);
+void pegaAntes(NodoArvore* NodoArvore, int index);
+void pegaProx(NodoArvore* NodoArvore, int index);
+void junta(NodoArvore* NodoArvore, int index);
+
+void apagaChave(Arvore* arvore, int chave){
+    NodoArvore* raiz = arvore->raiz;
+
+    apagaChaveHelper(raiz, chave);
+
+    if (raiz->qtd_chaves == 0 && !raiz->eh_folha) {
+        arvore->raiz = raiz->filhos[0];
+        free(raiz);
+    }
+}
+
+void apagaChaveHelper(NodoArvore* NodoArvore, int chave){
+    int index = encontraChave(
+        NodoArvore, chave); 
+
+    if (index < NodoArvore->qtd_chaves && NodoArvore->chaves[index] == chave) {
+        if (NodoArvore->eh_folha) {
+            tiraDaFolha(NodoArvore, index);
+        }
+        else {
+            int anterior = getAnterior(NodoArvore, index);
+            NodoArvore->chaves[index] = anterior;
+            apagaChaveHelper(NodoArvore->filhos[index],
+                            anterior);
+        }
+    }
+    else {
+        if (NodoArvore->eh_folha) {
+            printf("chave %d Não encontrada na árvore\n",
+                   chave);
+            return;
+        }
+        bool ehUltimoFilho = (index == NodoArvore->qtd_chaves);
+        if (NodoArvore->filhos[index]->qtd_chaves < NodoArvore->grau) {
+            preenche(NodoArvore, index);
+        }
+        if (ehUltimoFilho && index > NodoArvore->qtd_chaves) {
+            apagaChaveHelper(NodoArvore->filhos[index - 1], chave);
+        }
+        else {
+            apagaChaveHelper(NodoArvore->filhos[index], chave);
+        }
+    }
+}
+
+int encontraChave(NodoArvore* NodoArvore, int chave){
+    int index = 0;
+    while (index < NodoArvore->qtd_chaves && chave > NodoArvore->chaves[index]) {
+        index++;
+    }
+    return index;
+}
+
+void tiraDaFolha(NodoArvore* NodoArvore, int index){
+    for (int i = index + 1; i < NodoArvore->qtd_chaves; ++i) {
+        NodoArvore->chaves[i - 1] = NodoArvore->chaves[i];
+    }
+    NodoArvore->qtd_chaves--;
+}
+
+int getAnterior(NodoArvore* nodo, int index){
+    NodoArvore* atual = nodo->filhos[index];
+    while (!atual->eh_folha) {
+        atual = atual->filhos[atual->qtd_chaves];
+    }
+    return atual->chaves[atual->qtd_chaves - 1];
+}
+
+void preenche(NodoArvore* NodoArvore, int index){
+    if (index != 0 && NodoArvore->filhos[index - 1]->qtd_chaves >= NodoArvore->grau) {
+        pegaAntes(NodoArvore, index);
+    }
+    else if (index != NodoArvore->qtd_chaves
+             && NodoArvore->filhos[index + 1]->qtd_chaves >= NodoArvore->grau) {
+        pegaProx(NodoArvore, index);
+    }
+    else {
+        if (index != NodoArvore->qtd_chaves) {
+            junta(NodoArvore, index);
+        }
+        else {
+            junta(NodoArvore, index - 1);
+        }
+    }
+}
+
+void pegaAntes(NodoArvore* nodo, int index){
+    NodoArvore* filho = nodo->filhos[index];
+    NodoArvore* mano = nodo->filhos[index - 1];
+
+    for (int i = filho->qtd_chaves - 1; i >= 0; --i) {
+        filho->chaves[i + 1] = filho->chaves[i];
+    }
+
+
+    if (!filho->eh_folha) {
+        for (int i = filho->qtd_chaves; i >= 0; --i) {
+            filho->filhos[i + 1] = filho->filhos[i];
+        }
+    }
+
+    filho->chaves[0] = nodo->chaves[index - 1];
+
+    if (!filho->eh_folha) {
+        filho->filhos[0] = mano->filhos[mano->qtd_chaves];
+    }
+
+    nodo->chaves[index - 1] = mano->chaves[mano->qtd_chaves - 1];
+
+    filho->qtd_chaves += 1;
+    mano->qtd_chaves -= 1;
+}
+
+void pegaProx(NodoArvore* nodo, int index){
+    NodoArvore* filho = nodo->filhos[index];
+    NodoArvore* mano = nodo->filhos[index + 1];
+
+    filho->chaves[(filho->qtd_chaves)] = nodo->chaves[index];
+
+    if (!filho->eh_folha) {
+        filho->filhos[(filho->qtd_chaves) + 1]
+            = mano->filhos[0];
+    }
+
+    nodo->chaves[index] = mano->chaves[0];
+
+    for (int i = 1; i < mano->qtd_chaves; ++i) {
+        mano->chaves[i - 1] = mano->chaves[i];
+    }
+
+    if (!mano->eh_folha) {
+        for (int i = 1; i <= mano->qtd_chaves; ++i) {
+            mano->filhos[i - 1] = mano->filhos[i];
+        }
+    }
+
+    filho->qtd_chaves += 1;
+    mano->qtd_chaves -= 1;
+}
+
+void junta(NodoArvore* nodo, int index){
+    NodoArvore* filho = nodo->filhos[index];
+    NodoArvore* mano = nodo->filhos[index + 1];
+
+    filho->chaves[filho->qtd_chaves] = nodo->chaves[index];
+
+    if (!filho->eh_folha) {
+        filho->filhos[filho->qtd_chaves + 1]
+            = mano->filhos[0];
+    }
+
+    for (int i = 0; i < mano->qtd_chaves; ++i) {
+        filho->chaves[i + filho->qtd_chaves + 1] = mano->chaves[i];
+    }
+
+    if (!filho->eh_folha) {
+        for (int i = 0; i <= mano->qtd_chaves; ++i) {
+            filho->filhos[i + filho->qtd_chaves + 1]
+                = mano->filhos[i];
+        }
+    }
+
+    for (int i = index + 1; i < nodo->qtd_chaves; ++i) {
+        nodo->chaves[i - 1] = nodo->chaves[i];
+    }
+
+    for (int i = index + 2; i <= nodo->qtd_chaves; ++i) {
+        nodo->filhos[i - 1] = nodo->filhos[i];
+    }
+
+    filho->qtd_chaves += mano->qtd_chaves + 1;
+    nodo->qtd_chaves--;
+
+    free(mano);
+}
+
+void geraArvore(FILE *f, Arvore* arvore){
+	
+	FILE *f_ind = fopen("indice_produto.bin", "rb");
+    if(f_ind == NULL){
+        printf("Arquivo de indice nao criado!\n");
+        return;
+    }
+    else{
+    	rewind(f_ind);
+    	INDICE_PROD leitura;
+    	while (fread(&leitura,sizeof(leitura),1,f_ind)==1){
+				insercao(arvore, leitura.chave, leitura.endereco);
+		}
+    	
+	}
+	
+}
+
+void mostraArvore(NodoArvore* nodo){
+	
+    if (nodo == NULL)
+        return;
+    int i;
+    for (i = 0; i < nodo->qtd_chaves; i++) {
+        if (!nodo->eh_folha) {
+            mostraArvore(nodo->filhos[i]);
+        }
+        printf("chave %d / endereco %d \n", nodo->chaves[i], nodo->enderecos[i]);
+    }
+    if (!nodo->eh_folha) {
+        mostraArvore(nodo->filhos[i]);
+    }
+}
+
 //----------------BUSCAS DIRETAMENTE NOS ARQUIVOS----------------
 
 //busca todos os eventos de um user
@@ -411,13 +762,27 @@ void lista_usuarios_arquivo(FILE *f, long long n){
 }
 //************BUSCA INDICES************
 
-void busca_produto(FILE *f, FILE *f_ind, long long procurado){
+void busca_produto(FILE *f, FILE *f_ind, long long procurado, bool com_arvore, Arvore *arvore){
     _fseeki64(f_ind, 0, SEEK_END);
     long long fim = ftell(f_ind) / TAM_REG_IND_PROD;    //ftell(f) - tamanho em bytes, tamanho de um registro de produto
     fim --;                                     //qtd de produtos - 1 = ultima posicao
-	long long endereco = pesquisa_binaria_indice(fim, TAM_REG_IND_PROD, f_ind, 0, procurado);
+	
+	long long endereco = 0;
+	
+	if(arvore!=NULL){
+		printf("pesquisando (arvore) \n");
+		endereco = pesquisa_arvore(arvore->raiz, procurado);
+		printf("endereco encontrado: %d \n", endereco);
+	}
+	
+	else{
+		printf("pesquisando (indice) \n");
+		endereco = pesquisa_binaria_indice(fim, TAM_REG_IND_PROD, f_ind, 0, procurado);
+		printf("endereco encontrado: %d \n", endereco);
+	}
+		
     if(endereco == -1){
-        printf("Entrada nao esta no arquivo ou e invalida");
+        printf("Entrada nao esta no arquivo ou e invalida (endereco = -1)\n");
         return;
     }
     
@@ -461,7 +826,7 @@ void busca_produto(FILE *f, FILE *f_ind, long long procurado){
     if(achou && !produto.excluido)
         escreve_produto(produto);
     else
-        printf("Entrada nao esta no arquivo ou e invalida");
+        printf("Entrada nao esta no arquivo ou e invalida (Nao achou/produto excluido) \n ");
 }
 
 void busca_evento(FILE *f, FILE *f_ind, long long procurado){
@@ -518,87 +883,6 @@ void busca_evento(FILE *f, FILE *f_ind, long long procurado){
         printf("Entrada nao esta no arquivo ou e invalida");
 }
 
-//************COMPRESSAO************
-int comprime_rle(FILE *f_entrada){
-    FILE *f_saida = fopen("arq_comprimido.bin", "wb");
-    if(!f_saida){
-        printf("Nao foi possivel abrir o arquivo!\n");
-        return 1;
-    }
-    _fseeki64(f_entrada, 0, SEEK_SET);
-
-    unsigned char lit[127];     // literais pendentes
-    int nlit = 0;
-    int atual = fgetc(f_entrada);
-    if(atual == EOF){ fclose(f_saida); return 1; }
-
-    while(atual != EOF){
-        // conta repeticoes do byte atual (maximo 127)
-        int rep = 1, prox;
-        while((prox = fgetc(f_entrada)) == atual && rep < 127)
-            rep++;
-
-        if(rep >= 3){
-            if(nlit > 0){                       // descarrega literais
-                fputc(nlit, f_saida);
-                fwrite(lit, 1, nlit, f_saida);
-                nlit = 0;
-            }
-            fputc(0x80 | rep, f_saida);
-            fputc(atual, f_saida);
-        }else{
-            int i;
-            for(i = 0; i < rep; i++){           // 1 ou 2 bytes: vao como literais
-                lit[nlit++] = (unsigned char)atual;
-                if(nlit == 127){
-                    fputc(nlit, f_saida);
-                    fwrite(lit, 1, nlit, f_saida);
-                    nlit = 0;
-                }
-            }
-        }
-        atual = prox;
-    }
-    if(nlit > 0){
-        fputc(nlit, f_saida);
-        fwrite(lit, 1, nlit, f_saida);
-    }
-    fclose(f_saida);
-    return 0;
-}
-
-int descomprime_rle(const char *nome_comprimido, const char *nome_saida){
-    FILE *entrada = fopen(nome_comprimido, "rb");
-    if(entrada == NULL){
-        printf("Nao foi possivel abrir o arquivo comprimido!\n");
-        return 1;
-    }
-    FILE *saida = fopen(nome_saida, "wb");
-    if(saida == NULL){
-        printf("Nao foi possivel criar o arquivo de saida!\n");
-        fclose(entrada);
-        return 1;
-    }
-
-    int cab;
-    while((cab = fgetc(entrada)) != EOF){
-        int n = cab & 0x7F, i;
-        if(cab & 0x80){                         // sequencia
-            int valor = fgetc(entrada);
-            if(valor == EOF) break;
-            for(i = 0; i < n; i++) fputc(valor, saida);
-        }else{                                  // literais
-            for(i = 0; i < n; i++){
-                int b = fgetc(entrada);
-                if(b == EOF) break;
-                fputc(b, saida);
-            }
-        }
-    }
-    fclose(entrada);
-    fclose(saida);
-    return 0;
-}
 
 //************INSERCAO************
 
@@ -646,7 +930,7 @@ int insercao_arquivo_produtos(FILE *f, FILE *f_ind, PRODUTO novo){
 
     if(novo.id_produto == primeiro.id_produto){
     	if(!primeiro.excluido)
-        	return 0;   //já existe
+        	return 0;   //jÃ¡ existe
         novo.prox = primeiro.prox;
         _fseeki64(f, 0, SEEK_SET);
         fwrite(&novo, sizeof(PRODUTO), 1, f);
@@ -685,7 +969,7 @@ int insercao_arquivo_produtos(FILE *f, FILE *f_ind, PRODUTO novo){
         //endereco = endereco inicial do bloco
         
 
-        //acha o endereco do registro que apontará para o adicionado (pos_ant)
+        //acha o endereco do registro que apontarÃ¡ para o adicionado (pos_ant)
         long long restantes = TAM_BLOCO;
         long long ate_fim = QTD_PROD_ARQ - endereco / TAM_REG_PROD;   //registros ordenados que faltam
         if(restantes > ate_fim)
@@ -708,7 +992,7 @@ int insercao_arquivo_produtos(FILE *f, FILE *f_ind, PRODUTO novo){
                 return 1;
             }
             if(lido.id_produto > novo.id_produto)
-                break;      //anterior terá ele como proximo
+                break;      //anterior terÃ¡ ele como proximo
             pos_ant = pos;
             pos += TAM_REG_PROD;
         }
@@ -760,11 +1044,10 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo, NODO_LISTA **tab
 	//mesmo id que primeiro registro
     if(novo.id_evento == primeiro.id_evento){
     	if(!primeiro.excluido)
-        	return 0;   //já existe
+        	return 0;   //jÃ¡ existe
         novo.prox = primeiro.prox;
         _fseeki64(f, 0, SEEK_SET);
         fwrite(&novo, sizeof(EVENTO), 1, f);
-//8
         adiciona_na_lista(novo.id_user, 0, tabela_hash);
         return 1;
 	}
@@ -780,8 +1063,7 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo, NODO_LISTA **tab
         novo.prox = posicao;
         _fseeki64(f, 0, SEEK_SET);
         fwrite(&novo, sizeof(EVENTO), 1, f);
-        fputc('\n', f);
-//8		
+        fputc('\n', f);	
 		if(!primeiro.excluido)
     		atualiza_endereco_indice(primeiro.id_user, 0, posicao, tabela_hash);
 		adiciona_na_lista(novo.id_user, 0, tabela_hash);
@@ -806,7 +1088,7 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo, NODO_LISTA **tab
         //endereco = endereco inicial do bloco
         
 
-        //acha o endereco do registro que apontará para o adicionado (pos_ant)
+        //acha o endereco do registro que apontarÃ¡ para o adicionado (pos_ant)
         long long restantes = TAM_BLOCO;
         long long ate_fim = QTD_EVEN_ARQ - endereco / TAM_REG_EVENTO;   //registros ordenados que faltam
         if(restantes > ate_fim)
@@ -830,7 +1112,7 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo, NODO_LISTA **tab
             	return 1;
             }
             if(lido.id_evento > novo.id_evento)
-                break;      //anterior terá ele como proximo
+                break;      //anterior terÃ¡ ele como proximo
             pos_ant = pos;
             pos += TAM_REG_EVENTO;
         }
@@ -851,7 +1133,6 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo, NODO_LISTA **tab
                 long long end_reativado = anterior.prox;
 				_fseeki64(f, end_reativado, SEEK_SET);
                 fwrite(&novo, sizeof(EVENTO), 1, f);
-//8                
 				adiciona_na_lista(novo.id_user, end_reativado, tabela_hash);              
                 return 1;
             }
@@ -867,7 +1148,6 @@ int insercao_arquivo_eventos(FILE *f, FILE *f_ind, EVENTO novo, NODO_LISTA **tab
         long long pos_novo = _ftelli64(f);
         fwrite(&novo, sizeof(EVENTO), 1, f);
         fputc('\n', f);
-//8
 		adiciona_na_lista(novo.id_user, pos_novo, tabela_hash);
         //anterior passa a apontar para ele
         anterior.prox = pos_novo;
@@ -911,7 +1191,7 @@ int remocao_arquivo_produtos(FILE *f, FILE *f_ind, long long procurado){
             pos_achou = posicao; 
             break;
         }
-        if(produto.id_produto > procurado) //chave não encontrada
+        if(produto.id_produto > procurado) //chave nÃ£o encontrada
             break;
         //menor - avanca
         anterior = produto;
@@ -976,7 +1256,7 @@ int remocao_arquivo_eventos(FILE *f, FILE *f_ind, long long procurado, NODO_LIST
             pos_achou = posicao; 
             break;
         }
-        if(evento.id_evento > procurado) //chave não encontrada
+        if(evento.id_evento > procurado) //chave nÃ£o encontrada
             break;
         //menor - avanca
         anterior = evento;
@@ -1014,7 +1294,7 @@ int remocao_arquivo_eventos(FILE *f, FILE *f_ind, long long procurado, NODO_LIST
 
 void pesquisa_sequencial_arquivo_produtos(FILE *f, long long qtd_desejada){
 	if(f == NULL || qtd_desejada <= 0){
-		printf("Busca inválida!\n");
+		printf("Busca invÃ¡lida!\n");
 		return;	
 	}
 	
@@ -1049,7 +1329,7 @@ void pesquisa_sequencial_arquivo_produtos(FILE *f, long long qtd_desejada){
 }
 void pesquisa_sequencial_arquivo_eventos(FILE *f, long long qtd_desejada){
 	if(f == NULL || qtd_desejada <= 0){
-		printf("Busca inválida!\n");
+		printf("Busca invÃ¡lida!\n");
 		return;	
 	}
 	
@@ -1224,17 +1504,22 @@ void reconstruir_indice(FILE *f, FILE **f_ind, char *f_nome, int tipo){
 
 //************ MENUS ************
 
-void menu_produtos(FILE *f, FILE *f_ind){
+void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
     int escolha;
+    clock_t t;
     do {
         printf("\nArquivo de Produtos\n");
         printf("1) Pesquisa por indice\n");
-        printf("2) Pesquisa binaria direto no arquivo\n");
-        printf("3) Mostrar produtos\n");
-        printf("4) Excluir produto\n");
-        printf("5) Adicionar Produto\n");
-        printf("6) Mostrar produto mais caro\n");
-        printf("7) Mostrar produtos de uma categoria\n");
+        printf("2) Pesquisa com árvore B+\n");
+        printf("3) Pesquisa binaria direto no arquivo\n");
+        printf("4) Mostrar produtos\n");
+        printf("5) Excluir produto\n");
+        printf("6) Adicionar Produto\n");
+        printf("7) Mostrar produto mais caro\n");
+        printf("8) Mostrar produtos de uma categoria\n");
+
+        
+        
         printf("0) Voltar\n");
         scanf("%d", &escolha);
         
@@ -1244,10 +1529,32 @@ void menu_produtos(FILE *f, FILE *f_ind){
                 printf("\nPesquisa por Indice\n");
                 printf("ID procurado: \n");
                 scanf("%ld", &procurado);
-                busca_produto(f, f_ind, procurado);
+                
+                t = clock();
+				busca_produto(f, f_ind, procurado, true, NULL);
+				t = clock() - t;
+				double tempo = ((double)t)/CLOCKS_PER_SEC;
+				printf("Pesquisa realizada em %f segundos!\n\n", tempo);
+				
                 break;
             }
+            
             case 2: {
+            	long procurado;
+                printf("\nPesquisa com árvore B+\n");
+                printf("ID procurado: \n");
+                scanf("%ld", &procurado);
+                
+				t = clock();
+				busca_produto(f, f_ind, procurado, true, arvore);
+				t = clock() - t;
+				double tempo = ((double)t)/CLOCKS_PER_SEC;
+				printf("Pesquisa realizada em %f segundos!\n\n", tempo);
+                
+                break;
+            }
+            
+            case 3: {
             	long procurado;
                 printf("\nPesquisa Binaria direto no arquivo\n");
                 printf("ID procurado: \n");
@@ -1255,7 +1562,7 @@ void menu_produtos(FILE *f, FILE *f_ind){
                 pesquisa_binaria_arquivo_produtos(f, procurado);    
                 break;
             }
-            case 3: {
+            case 4: {
             	long qtd;
                 printf("\nMostrar produtos\n");
                 printf("Mostrar quantos?");
@@ -1263,7 +1570,7 @@ void menu_produtos(FILE *f, FILE *f_ind){
                 pesquisa_sequencial_arquivo_produtos(f, qtd);
                 break;
             }
-            case 4: {
+            case 5: {
             	long long procurado;
                 printf("\nExcluir produto\n");
                 printf("Id do registro a excluir: ");
@@ -1271,7 +1578,7 @@ void menu_produtos(FILE *f, FILE *f_ind){
                 remocao_arquivo_produtos(f, f_ind, procurado);
                 break;
             }
-            case 5: {
+            case 6: {
             	long id_produto;
             	char categoria[50], marca[21];
             	double preco;
@@ -1293,12 +1600,12 @@ void menu_produtos(FILE *f, FILE *f_ind){
                 insercao_arquivo_produtos(f, f_ind, novo);
                 break;
             }
-            case 6: {
+            case 7: {
             	printf("\nMostrar mais caro:\n");	
             	produto_mais_caro(f);
             	break;
             }
-            case 7: {
+            case 8: {
             	printf("\nMostrar produtos de uma categoria:\n");	
             	consulta_produtos_categoria(f);
             	break;
@@ -1326,11 +1633,11 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 		printf("-Pesquisas hash\n");
         printf("6) Buscar eventos de um usuario\n");
         printf("7) Contar eventos de um usuario\n");
-        printf("8) Listar usuários\n");
+        printf("8) Listar usuarios\n");
         printf("-Pesquisas arquivo\n");
         printf("9) Buscar eventos de um usuario\n");
         printf("10) Contar eventos de um usuario\n");
-        printf("11) Listar usuários\n");
+        printf("11) Listar usuarios\n");
         printf("0) Voltar\n");
         scanf("%d", &escolha);
         
@@ -1429,7 +1736,7 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
 			}
 			case 11: {
 			    long long n;
-			    printf("Quantos listar> ");
+			    printf("Quantos listar: ");
 			    scanf("%lld", &n);
 			    lista_usuarios_arquivo(f, n);
 			    break;
@@ -1444,30 +1751,18 @@ void menu_eventos(FILE *f, FILE *f_ind, NODO_LISTA **tabela_hash){
     }while(escolha !=0); 
 }
 
-long long tamanho_arquivo(const char *nome){
-    FILE *f = fopen(nome, "rb");
-    if(f == NULL)
-		return -1;
-    _fseeki64(f, 0, SEEK_END);
-    long long tam = _ftelli64(f);
-    fclose(f);
-    return tam;
-}
-
 int main(){
     FILE *f_prod = fopen("produtos.bin", "r+b");
     if(f_prod == NULL){
         printf("Nao foi possivel abrir o arquivo!\n");
         return 1;
 	}
-	
     FILE *f_evento = fopen("eventos.bin", "r+b");
         if(f_evento == NULL){
         printf("Nao foi possivel abrir o arquivo!\n");
         return 1;
     }
-   
-    
+     
     FILE *f_ind_prod = fopen("indice_produto.bin", "r+b");
     if(f_ind_prod == NULL){
         cria_indice_prod(f_prod);
@@ -1483,55 +1778,43 @@ int main(){
         return 1;
     }
 
-//cria vetor de posições do hash
+
+//cria vetor de posiÃ§Ãµes do hash
 	NODO_LISTA **tabela_hash = calloc(TAM_HASH, sizeof(NODO_LISTA *));
 	if(tabela_hash == NULL){
 		printf("Sem memoria!\n"); 
 		return 1;
 	}
 	printf("Construindo indice hash...\n");
-	clock_t ini = clock();
 	cria_indice_hash_evento(tabela_hash, f_evento);
-	printf("Tempo de construcao: %.1f s\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
+ 	printf("Indice hash construido.\n");
+
+//cria árvore B+
+
+	Arvore* arvore = criaArvore(GRAU_ARV);
+
+	geraArvore(f_ind_prod, arvore);
+
 	
 	int escolha;    
     do {
         printf("E-commerce \n");
         printf("1) Arquivo de Produtos \n");
         printf("2) Arquivo de Eventos \n"); 
-        printf("3) Comprimir eventos (RLE) \n");
-		printf("4) Descomprimir (RLE) \n");
         printf("0) Encerrar programa \n");
         scanf("%d", &escolha);
         
         switch (escolha){
             case 1:
                 printf("\nArquivo de Produtos\n");
-                menu_produtos(f_prod, f_ind_prod);
+                menu_produtos(f_prod, f_ind_prod, arvore);
                 break;
             case 2:
                 printf("\nArquivo de Eventos\n");
                 menu_eventos(f_evento, f_ind_evento, tabela_hash);
                 break;
-            case 3: {
-			    fflush(f_evento); //inserções e remoções feitas na execucao atual serão gravadas
-			    long long antes = tamanho_arquivo("eventos.bin");
-			    clock_t ini = clock();
-			    if(comprime_rle(f_evento) == 0){
-			        long long depois = tamanho_arquivo("arq_comprimido.bin");
-			        printf("Original: %lld bytes | Comprimido: %lld bytes | Melhora: %.2f%%\n", antes, depois, 100 - (100.0 * depois / antes));
-			        printf("Tempo: %.1f s\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
-			    }
-			    break;
-			}
-			case 4: {
-			    clock_t ini = clock();
-			    if(descomprime_rle("arq_comprimido.bin", "eventos_descomp.bin") == 0)
-			        printf("Descomprimido em eventos_descomp.bin (%.1f s)\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
-			    break;
-			}
             case 0:
-                printf("\nencerrando programa...\n");
+                printf("\nEncerrando programa...\n");
                 break;     
             default:
                 printf("\n! Entrada Invalida ! \n");
