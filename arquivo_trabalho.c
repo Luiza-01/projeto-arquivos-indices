@@ -14,8 +14,8 @@
 #define QTD_PROD_ARQ 206876		//quantidade de registros de produto no arquivo
 #define QTD_EVEN_ARQ 109950743	//quantidade de registros de produto no arquivo
 
-#define TAM_HASH 200000         //qtd arq original 10000000
-
+#define TAM_HASH 200000        
+//#define TAM_HASH 10000000
 #define GRAU_ARV 4
 
 // ************STRUCTS************
@@ -385,7 +385,7 @@ void lista_usuarios_hash(NODO_LISTA **tabela_hash, long long n){
 }	
 //procura user com mais eventos
 
-//***************INDICE ÁRVORE B+**********************
+//***************INDICE ÁRVORE B**********************
 NodoArvore* criaNodo(int grau, bool eh_folha){
     NodoArvore* novoNodo = (NodoArvore*)malloc(sizeof(NodoArvore));
     novoNodo->grau = grau;
@@ -683,21 +683,37 @@ void junta(NodoArvore* nodo, int index){
 }
 
 void geraArvore(FILE *f, Arvore* arvore){
-	
-	FILE *f_ind = fopen("indice_produto.bin", "rb");
+    (void)f;
+    FILE *f_ind = fopen("indice_produto.bin", "rb");
     if(f_ind == NULL){
         printf("Arquivo de indice nao criado!\n");
         return;
     }
-    else{
-    	rewind(f_ind);
-    	INDICE_PROD leitura;
-    	while (fread(&leitura,sizeof(leitura),1,f_ind)==1){
-				insercao(arvore, leitura.chave, leitura.endereco);
-		}
-    	
-	}
-	
+    INDICE_PROD leitura;
+    while(fread(&leitura, sizeof(leitura), 1, f_ind) == 1)
+        insercao(arvore, leitura.chave, leitura.endereco);
+    fclose(f_ind);
+}
+
+void liberaNodo(NodoArvore* nodo){
+    if(nodo == NULL) return;
+    if(!nodo->eh_folha){
+        int i;
+        for(i = 0; i <= nodo->qtd_chaves; i++)
+            liberaNodo(nodo->filhos[i]);
+    }
+    free(nodo->chaves);
+    free(nodo->enderecos);
+    free(nodo->filhos);
+    free(nodo);
+}
+
+//refaz a arvore no mesmo objeto, a partir do arquivo de indice
+void reconstroiArvore(Arvore* arvore, FILE *f_ind){
+    fflush(f_ind);                      //grava no disco antes de geraArvore reabrir o arquivo
+    liberaNodo(arvore->raiz);
+    arvore->raiz = criaNodo(arvore->grau, true);
+    geraArvore(f_ind, arvore);
 }
 
 void mostraArvore(NodoArvore* nodo){
@@ -1597,7 +1613,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
     do {
         printf("\nArquivo de Produtos\n");
         printf("1) Pesquisa por indice\n");
-        printf("2) Pesquisa com árvore B+\n");
+        printf("2) Pesquisa com arvore B\n");
         printf("3) Pesquisa binaria direto no arquivo\n");
         printf("4) Mostrar produtos\n");
         printf("5) Excluir produto\n");
@@ -1610,6 +1626,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
         
         switch(escolha){
             case 1: {
+            	system("cls");
             	long procurado;
                 printf("\nPesquisa por Indice\n");
                 printf("ID procurado: \n");
@@ -1625,8 +1642,9 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
             }
             
             case 2: {
+            	system("cls");
             	long procurado;
-                printf("\nPesquisa com árvore B+\n");
+                printf("\nPesquisa com árvore B\n");
                 printf("ID procurado: \n");
                 scanf("%ld", &procurado);
                 
@@ -1640,6 +1658,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
             }
             
             case 3: {
+            	system("cls");
             	long procurado;
                 printf("\nPesquisa Binaria direto no arquivo\n");
                 printf("ID procurado: \n");
@@ -1648,6 +1667,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
                 break;
             }
             case 4: {
+            	system("cls");
             	long qtd;
                 printf("\nMostrar produtos\n");
                 printf("Mostrar quantos?");
@@ -1656,6 +1676,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
                 break;
             }
             case 5: {
+            	system("cls");
             	long long procurado;
                 printf("\nExcluir produto\n");
                 printf("Id do registro a excluir: ");
@@ -1664,6 +1685,7 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
                 break;
             }
             case 6: {
+            	system("cls");
             	long id_produto;
             	char categoria[50], marca[21];
             	double preco;
@@ -1683,25 +1705,29 @@ void menu_produtos(FILE *f, FILE *f_ind, Arvore *arvore){
             	
 				PRODUTO novo = cria_produto(id_produto, categoria, marca, preco);
                 insercao_arquivo_produtos(f, f_ind, novo);
-                Arvore* arvore = criaArvore(GRAU_ARV); //atualiza a árvore, único caso com o código rodando
-				geraArvore(f_ind, arvore);
+                insercao_arquivo_produtos(f, f_ind, novo);
+				reconstroiArvore(arvore, f_ind);
                 
                 break;
             }
             case 7: {
+            	system("cls");
             	printf("\nMostrar mais caro:\n");	
             	produto_mais_caro(f);
             	break;
             }
             case 8: {
+            	system("cls");
             	printf("\nMostrar produtos de uma categoria:\n");	
             	consulta_produtos_categoria(f);
             	break;
             }
             case 0:     
+            	system("cls");
                 printf("\nVoltando ao menu principal...\n");
                 break; 
             default:
+            	system("cls");
                 printf("\n! Entrada Invalida !\n");
                 break;
         }
@@ -1900,7 +1926,7 @@ int main(){
 	printf("Tempo de construcao: %.1f s\n", (double)(clock() - ini) / CLOCKS_PER_SEC);
 	
 
-//cria árvore B+
+//cria árvore B
 	printf("Construindo indice arvore...\n");
 	Arvore* arvore = criaArvore(GRAU_ARV);
 	clock_t ini2 = clock();
