@@ -6,7 +6,7 @@
 #include<string.h>
 #include<time.h>
 
-#define TAM_BLOCO 4096 			//tamanho do bloco do Ã­ndice
+#define TAM_BLOCO 4096 			//tamanho do bloco do indice
 #define TAM_REG_PROD 105		//tamanho de um registro de produto
 #define TAM_REG_EVENTO 113		//tamanho de um registro de evento
 #define TAM_REG_IND_PROD 8		//tamanho de um registro do indice de produto
